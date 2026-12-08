@@ -522,9 +522,9 @@ def sicherheit_von(t0, start, now, beginne, loc):
     return erg
 
 
-def render(cfg, geo, t0, now_h5, fields, out_dir, panel_geo=None, prognose="dwd", speicher=None, bewegung=None, ruc_regen=None, beginne=None):
+def render(cfg, geo, t0, now_h5, fields, out_dir, panel_geo=None, prognose="dwd", speicher=None, bewegung=None, beginne=None):
     """now_h5: (dBZ, Abdeckung, where) der Analyse; fields: {Minuten: dBZ} für +5 … +120 (eigene oder DWD-Vorhersage).
-    bewegung: (Bewegungsfeld, Rechengebiet) der eigenen Vorhersage für die Zwischenbilder, ruc_regen(kasten, maske, km²): RUC-Regen im Ausschnitt.
+    bewegung: (Bewegungsfeld, Rechengebiet) der eigenen Vorhersage für die Zwischenbilder.
     beginne: Regenbeginne der letzten Läufe für die Sicherheit (sicherheit_von), None = ohne.
     Schreibt still.jpg, meta.json (und still_panel.jpg, wenn panel_geo gesetzt), radar.mp4 nur bei Regen im Wand-Ausschnitt
     (sonst video: false, ein altes Video wird gelöscht); gibt den Lauf (mit meta) zurück."""
@@ -570,13 +570,13 @@ def render(cfg, geo, t0, now_h5, fields, out_dir, panel_geo=None, prognose="dwd"
     fps = cfg["fps"]
 
     # Trocken (Entscheidung 16.11.2026): im Wand-Ausschnitt kein Echo ≥ Schwelle jetzt (ab REGEN_KM2, kleinere Flecken sind meist Störechos),
-    # keins in den Vorhersagebildern, RUC dort ohne Regen in 2 h und am Zuhause-Punkt kein Regen → kein vorgerechnetes Video
-    # (▶ fordert es auf Abruf an).
+    # keins in den Vorhersagebildern und am Zuhause-Punkt kein Regen → kein vorgerechnetes Video (▶ fordert es auf Abruf an).
+    # Nur was das Video zeigt, zählt: rohes ICON-D2-RUC (Säulenmaximum) zeigte im Winter fast immer etwas in der Höhe und löste bis 0.21.0
+    # in ≈ 2/3 der Läufe ein leeres Video aus; angeglichen steckt RUC ohnehin in den Vorhersagebildern (DA50).
     km2 = [sc.nass_km2(c, thr) for c in crop[now:]]
     grund = [n for n, ja in (("Zuhause", any(v >= thr for v in series[now:])),
                              (f"jetzt {km2[0]} km²", km2[0] >= REGEN_KM2),
-                             (f"Vorhersage bis {max(km2[1:], default=0)} km²", max(km2[1:], default=0) >= REGEN_KM2),
-                             ("RUC", bool(ruc_regen and ruc_regen((sc.r0, sc.r1, sc.c0, sc.c1), sc.im_bild, REGEN_KM2)))) if ja]
+                             (f"Vorhersage bis {max(km2[1:], default=0)} km²", max(km2[1:], default=0) >= REGEN_KM2)) if ja]
     video = bool(grund)
     log("Wand-Ausschnitt: Regen (" + ", ".join(grund) + ") → Video" if video else
         f"Wand-Ausschnitt: trocken (jetzt {km2[0]} km², Vorhersage bis {max(km2[1:], default=0)} km²) → kein Video, ▶ rechnet auf Abruf")
@@ -781,8 +781,7 @@ def main():
                     if fields is None:
                         fields = dwd_felder(forecast)
                     letzter = render(cfg, geo, t0, now_h5, fields, out_dir, panel_geo, quelle, speicher,
-                                     bewegung=(eigen.bewegung, eigen.gebiet) if quelle == "eigen" else None,
-                                     ruc_regen=(lambda *a, t0=t0: eigen.ruc_regen(t0, *a)) if eigen else None, beginne=beginne)
+                                     bewegung=(eigen.bewegung, eigen.gebiet) if quelle == "eigen" else None, beginne=beginne)
                     meta = letzter.meta
                     mq.publish(meta)
                     clean_past(cfg, t0)

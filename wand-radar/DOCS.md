@@ -61,7 +61,9 @@ Prüft jede Minute, ob der DWD ein neues Radarbild (`composite_wn__LATEST.tar`) 
 Das Video ist der größte Rechenposten (181 Bilder je Lauf). Es entsteht deshalb nur, wenn es etwas zeigt:
 
 - **Regen** = im Bildausschnitt (genau das Bild des Videos) mindestens 20 km² Echo ≥ `rain_threshold_dbz` jetzt oder in einem Vorhersagebild,
-  oder ICON-D2-RUC zeigt dort in den nächsten 2 h so viel, oder am Zuhause-Punkt regnet es in den nächsten 2 h. Kleinere Flecken sind meist Störechos.
+  oder am Zuhause-Punkt regnet es in den nächsten 2 h. Kleinere Flecken sind meist Störechos. Bis 0.21.0 zählte auch rohes ICON-D2-RUC im Ausschnitt;
+  das zeigte im Winter fast immer etwas in der Höhe und löste in etwa zwei Dritteln der Läufe ein Video ohne sichtbaren Regen aus. Angeglichen steckt RUC
+  weiter in den Vorhersagebildern.
   Dann wie bisher bei jedem Lauf ein neues `radar.mp4`.
 - **Trocken** = nichts davon: Es entstehen nur `still.jpg`, `still_panel.jpg`, `meta.json` (`"video": false`) und der Sensor; ein altes `radar.mp4` wird gelöscht.
   Die Karte (ab 1.20) drückt bei ▶ dann `button.wand_radar_video`; die App rechnet das Video aus den Bildern des letzten Laufs (nichts neu laden, wenige Sekunden),
