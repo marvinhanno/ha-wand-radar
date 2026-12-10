@@ -85,6 +85,9 @@ in einem Gebiet von ≈ 500 × 500 km um die Kartenmitte:
   das Bild von „jetzt“ damit rückwärts (gekrümmte Bahnen, Drehung bleibt),
 - mischt die simulierte Reflektivität des Wettermodells ICON-D2-RUC (`DBZ_CMAX`, opendata.dwd.de) ein, vorher per Quantil-Abgleich an das Radar angeglichen;
   Gewicht linear von 0 auf 0,5 bei +120 min (so wachsen oder zerfallen Regengebiete, wie das Modell es erwartet).
+  Das Modell liefert alle 15 min ein Feld; die 5-min-Schritte dazwischen entstehen seit 0.21.2 entlang der Bewegung zwischen den beiden Feldern
+  (Optical Flow, einmal je Feldpaar). Bis 0.21.1 wurden sie nur überblendet: Ziehende Schauer verblassten am alten Ort und tauchten am neuen auf,
+  was im späten Teil des Videos als Flackern im 15-min-Takt zu sehen war.
 
 ICON-D2-RUC kommt stündlich, ≈ 40 min nach Laufbeginn; die App holt davon nur Laufbeginn + 30 … 225 min (14 Felder, ≈ 11 MB je Stunde) – so weit, wie die +2-h-Vorhersage bei einem bis zu 100 min alten Lauf braucht. Die Zuordnung der Modellzellen
 zum Radargitter wird einmal berechnet und liegt wie der letzte Modelllauf in `/data`. Auf einem Ryzen 5700G kostet die Vorhersage ≈ 0,3 s je Lauf.

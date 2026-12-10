@@ -110,6 +110,7 @@ class Fall:
     def __init__(self, vorhersage):
         self.a = vorhersage
         self._analyse = {}
+        self._ruc_fl = {}          # RUC-Bewegungsfeld je 15-min-Paar (prognose.ruc_zwischen)
 
     def analyse(self, t):
         if t not in self._analyse:
@@ -128,7 +129,7 @@ class Fall:
         if k < 0 or k > len(st) - 1:
             return None
         i = min(int(k), len(st) - 2)
-        f = st[i] + (st[i + 1] - st[i]) * (k - i)
+        f = prognose.ruc_zwischen(st[i], st[i + 1], k - i, km=2, cache=self._ruc_fl, key=(lauf, i))   # seit 0.21.2 entlang der Bewegung
         h, w = self.a.gebiet.r1 - self.a.gebiet.r0, self.a.gebiet.c1 - self.a.gebiet.c0
         return cv2.resize(f, (w, h), interpolation=cv2.INTER_LINEAR)
 

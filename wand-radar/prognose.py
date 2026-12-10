@@ -142,6 +142,34 @@ def verlagern(feld, Ds):
     return np.array(out)
 
 
+# ---------- RUC zwischen den 15-min-Schritten (seit App 0.21.2, 10.12.2026) ----------
+RUC_ZWISCHEN = "bewegung"   # "linear" = bis 0.21.1: dBZ überblendet – ziehende Schauer verblassen am alten Ort und tauchen am neuen auf (Pulsieren im 15-min-Takt)
+RUC_FLUSS_KM = 8            # Glättung des RUC-Bewegungsfelds (km)
+
+
+def ruc_zwischen(a, b, s, km=1, cache=None, key=None):
+    """RUC-dBZ zwischen zwei 15-min-Schritten a und b (gleiches Gitter, km je Pixel) beim Anteil s ∈ [0, 1]: beide entlang der Bewegung
+    a → b verschoben und überblendet, wie die Zwischenbilder des Videos. Das Bewegungsfeld je Paar (a, b) einmal rechnen: cache (dict) + key."""
+    if s <= 0 or b is None:
+        return a
+    if s >= 1:
+        return b
+    if RUC_ZWISCHEN == "linear":
+        return a + (b - a) * s
+    fl = cache.get(key) if cache is not None and key is not None else None
+    if fl is None:
+        global _DIS
+        if _DIS is None:
+            _DIS = cv2.DISOpticalFlow_create(cv2.DISOPTICAL_FLOW_PRESET_MEDIUM)
+        fl = cv2.GaussianBlur(_DIS.calc(norm8(a), norm8(b), None), (0, 0), RUC_FLUSS_KM / km)
+        if cache is not None and key is not None:
+            cache[key] = fl
+    gx, gy = _gitter(a.shape)
+    A_ = cv2.remap(a, gx - s * fl[..., 0], gy - s * fl[..., 1], cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+    B_ = cv2.remap(b, gx + (1 - s) * fl[..., 0], gy + (1 - s) * fl[..., 1], cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+    return (1 - s) * A_ + s * B_
+
+
 # ---------- DA50 ----------
 def A(e):
     """Konstantes, aber ortsabhängiges Bewegungsfeld aus dem Radar – gekrümmte Bahnen, Drehung bleibt."""
