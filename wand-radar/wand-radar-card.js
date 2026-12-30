@@ -1,4 +1,4 @@
-// wand-radar 1.21 (Routen- und Trainingsmodus) – Radar-Hintergrund der Wand-Ansicht aus dem vorgerechneten DWD-Radar (HA-Add-on „Wand-Radar“).
+// wand-radar 1.22 (Routen- und Trainingsmodus) – Radar-Hintergrund der Wand-Ansicht aus dem vorgerechneten DWD-Radar (HA-Add-on „Wand-Radar“).
 // Ersetzt weather-radar-card + wand-radar-play. Kein Leaflet: Standbild (still.jpg) und Video (radar.mp4) aus /local/wand-radar/.
 // Zustände: ruhe (Standbild „jetzt“, Karten sichtbar) · laeuft (Video) · angehalten (Video steht, Karten bleiben aus).
 // - ▶ spielt ab (aus Ruhe von vorn, aus „angehalten“ ab dort). ⏸ oder Tippen/Ziehen auf der Zeitleiste hält an.
@@ -25,7 +25,9 @@
 //   Zeitleiste und das Ereignis „wand-radar-abspielen“ drücken dann video_entity (button.wand_radar_video); solange dreht ein oranger Ring um ▶,
 //   daneben „Video wird gerechnet …“. Kommt nach abruf_sekunden (20) kein Video, steht dort ein Hinweis statt des Kreisels.
 //   Beschriftung „RADAR“ (eigene Vorhersage) bzw. „RADAR · DWD“ (meta.json prognose: dwd), bis 1.19 immer „RADAR · DWD“.
-// Konfiguration: type: custom:wand-radar, base: /local/wand-radar, regen_entity: sensor.wand_radar_regen_ab, max_seconds: 60, stale_min: 20, stapel_sekunden: 60,
+// - Altes Bild (seit 1.22, App 0.22.0): Ist der letzte Lauf älter als weg_min (60), zeigt die Karte statt des Radarbilds nur die Grundkarte (karte.jpg)
+//   mit „Radar: kein aktuelles Bild“; ▶, Zeitleiste und Uhrzeit sind so lange weg. Unter weg_min bleibt es beim Ausgrauen ab stale_min.
+// Konfiguration: type: custom:wand-radar, base: /local/wand-radar, regen_entity: sensor.wand_radar_regen_ab, max_seconds: 60, stale_min: 20, weg_min: 60, stapel_sekunden: 60,
 //   training_entity: sensor.strava_latest_activity, training_show: binary_sensor.wand_training_zeigen, video_entity: button.wand_radar_video, abruf_sekunden: 20
 const WAND_WAKE_GAP = 90 * 1000;       // Takt (30 s) so lange ausgeblieben → Seite war eingefroren
 const WAND_WAKE_CHECK = 60 * 1000;     // so lange darf HA nach dem Aufwachen brauchen, bis neu geladen wird
@@ -187,6 +189,10 @@ const WR_CSS = `
   .past { position: absolute; left: 0; top: 0; bottom: 0; background: rgba(255,255,255,.28); }
   .fut { position: absolute; top: 0; bottom: 0; right: 0; background: repeating-linear-gradient(90deg, rgba(255,255,255,.2) 0 6px, transparent 6px 10px); }
   .stale .past, .stale .fut { opacity: .5; }
+  .weg .btn, .weg .track, .weg .jetzt, .weg .legend { visibility: hidden; }
+  .weg #vid { opacity: 0; }
+  .weg .lbl { left: 34px; letter-spacing: 0; font-size: 13px; }
+  .weg .lbl > :not(#src) { display: none; }
   .rainstrip { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
   .fill { position: absolute; left: 0; top: 0; bottom: 0; background: rgba(255,255,255,.75); width: 0; opacity: 0; }
   .playing .fill { opacity: 1; }
@@ -360,7 +366,7 @@ function wrTempo(typ, km, min, pace) {       // Anzeige-Tempo je Sportart; leer,
 
 class WandRadar extends HTMLElement {
   setConfig(c) {
-    this._cfg = Object.assign({ base: '/local/wand-radar', regen_entity: 'sensor.wand_radar_regen_ab', max_seconds: 60, stale_min: 20, stapel_sekunden: 60,
+    this._cfg = Object.assign({ base: '/local/wand-radar', regen_entity: 'sensor.wand_radar_regen_ab', max_seconds: 60, stale_min: 20, weg_min: 60, stapel_sekunden: 60,
       training_entity: 'sensor.strava_latest_activity', training_show: 'binary_sensor.wand_training_zeigen', video_entity: 'button.wand_radar_video',
       abruf_sekunden: 20 }, c || {});
   }
@@ -449,16 +455,13 @@ class WandRadar extends HTMLElement {
     fetch(`${this._cfg.base}/meta.json?t=${Date.now()}`, { cache: 'no-store' })
       .then((r) => { if (!r.ok) throw new Error(String(r.status)); return r.json(); })
       .then((m) => { this._pending = m; this._apply(); })
-      .catch(() => { if (!this._meta) this._$('msg').textContent = 'Radar nicht verfügbar – Add-on „Wand-Radar“ läuft?'; });
+      .catch(() => { if (this._meta) this._updateStale(); else this._$('msg').textContent = 'Radar nicht verfügbar – Add-on „Wand-Radar“ läuft?'; });
   }
   _apply() {
     const m = this._pending;
     if (!m || this._state !== 'ruhe' || (this._meta && this._meta.version === m.version)) { this._updateStale(); return; }
-    this._meta = m; this._pending = null;
-    this._$('msg').textContent = '';
+    this._meta = m; this._pending = null; this._weg = null;            // Bild setzt _updateStale: Radar oder nur Grundkarte
     const v = `?v=${m.version}`;
-    this._$('still').src = `${this._cfg.base}/still.jpg${v}`;
-    this._$('src').textContent = m.prognose === 'dwd' ? 'RADAR · DWD' : 'RADAR';
     const vid = this._$('vid');
     if (m.video === false) { vid.removeAttribute('src'); vid.load(); }     // trocken: kein Video vorgerechnet (▶ fordert es an)
     else { vid.src = `${this._cfg.base}/radar.mp4${v}`; vid.load(); }
@@ -474,6 +477,14 @@ class WandRadar extends HTMLElement {
     const m = this._meta; if (!m) return;
     const old = (Date.now() / 1000 - m.t0_epoch) / 60 > this._cfg.stale_min;
     this._root.classList.toggle('stale', old);
+    if (this._state !== 'ruhe') return;                          // läuft gerade das Video: erst danach umschalten
+    const weg = (Date.now() / 1000 - m.t0_epoch) / 60 > this._cfg.weg_min;
+    if (weg === this._weg) return;
+    this._weg = weg;
+    this._root.classList.toggle('weg', weg);
+    this._$('msg').textContent = '';
+    this._$('src').textContent = weg ? 'Radar: kein aktuelles Bild' : m.prognose === 'dwd' ? 'RADAR · DWD' : 'RADAR';
+    this._$('still').src = weg ? `${this._cfg.base}/karte.jpg?v=${m.version}` : `${this._cfg.base}/still.jpg?v=${m.version}`;
   }
   _total() { const m = this._meta; return m ? (m.times.length - 1) * m.sub / m.fps : 10; }
   _restTime() { const m = this._meta; return m.now_index * m.sub / m.fps; }
@@ -513,7 +524,7 @@ class WandRadar extends HTMLElement {
   }
   // Ereignis „wand-radar-abspielen“ (seit 1.18): startet ▶ wie der eigene Knopf – nur die Karte, die ein Radar zeigen kann und sichtbar ist
   _abspielenEreignis(ev) {
-    if (!this._$ || !this._meta || !this.isConnected || document.hidden || !this.getClientRects().length) return;
+    if (!this._$ || !this._meta || this._weg || !this.isConnected || document.hidden || !this.getClientRects().length) return;
     if (ev && ev.__wandRadarBehandelt) return;             // mehrere sichtbare Karten: nur die erste reagiert
     if (ev) ev.__wandRadarBehandelt = true;
     if (this._sv && this._rsel === 'karte') this._selectView('radar');   // zeigt gerade Route/Training: erst aufs Radar
@@ -786,7 +797,7 @@ class WandRadar extends HTMLElement {
   }
   _play() {
     const vid = this._$('vid');
-    if (!this._meta) return;
+    if (!this._meta || this._weg) return;
     if (this._ohneVideo()) { this._abruf(); return; }
     if (this._state === 'ruhe' || vid.ended || vid.currentTime >= this._total() - 0.05) vid.currentTime = 0;
     clearTimeout(this._holdT); this._setState('laeuft');

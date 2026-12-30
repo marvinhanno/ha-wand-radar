@@ -198,6 +198,23 @@ class Geo:
         return self._maps
 
 
+def karten_schreiben(geo, panel_geo, out_dir):
+    """karte.jpg / karte_panel.jpg: nur Grundkarte und Ortsnamen, ohne Radar (seit 0.22.0). Karte und Panel zeigen sie, wenn das letzte
+    Radarbild zu alt ist. Einmal beim Start, unabhängig vom DWD; geht es nicht (kein Netz, keine Kacheln), bleibt die alte Datei liegen."""
+    for g, name in ((geo, "karte.jpg"), (panel_geo, "karte_panel.jpg")):
+        if g is None:
+            continue
+        try:
+            base, ref = g.maps()
+            la = ref[..., 3:4] * 0.4                                 # wie Scene.dry, nur ohne Abdunkeln am Datenrand
+            img = (np.clip(base * (1 - la) + ref[..., :3] * la, 0, 1) * 255).astype(np.uint8)
+            os.makedirs(out_dir, exist_ok=True)
+            Image.fromarray(img).save(tmp_pfad(out_dir, name), format="JPEG", quality=85, optimize=True)
+            os.replace(tmp_pfad(out_dir, name), os.path.join(out_dir, name))
+        except Exception as e:
+            log(f"{name} nicht geschrieben:", repr(e))
+
+
 # ---------- Farbskala (feste dBZ-Stützpunkte, dazwischen linear) ----------
 STOPS = [  # dBZ, Farbe, Deckkraft   (mm/h nach Z = 200 R^1.6)
     (8, "#3a7bd5", 0.00),
@@ -703,6 +720,11 @@ def publish_card(out_dir):
 
 
 # ---------- Hauptschleife ----------
+def pause_lesen(zustand, bisher):
+    """on/off gilt; alles andere (unavailable, unknown – z. B. während HA startet) lässt den letzten bekannten Stand stehen (seit 0.22.0)."""
+    return zustand == "on" if zustand in ("on", "off") else bisher
+
+
 def main():
     cfg = load_config()
     out_dir = cfg["output_dir"]
@@ -717,6 +739,7 @@ def main():
     geo = Geo(cfg, lat, lon)
     panel_geo = panel_geometry(cfg, lat, lon)
     publish_card(out_dir)
+    karten_schreiben(geo, panel_geo, out_dir)
     eigen = vorhersage.Vorhersage(cfg, (lat, lon), read_h5, past_blob, log) if cfg["prognose"] != "dwd" else None
     speicher = Bildspeicher()
     letzter = None                                   # letzter Lauf, für das Video auf Abruf
@@ -732,14 +755,16 @@ def main():
     once = "--once" in sys.argv or bool(at)
     etag, last_t0, last_ok = None, None, time.time()
     pause_entity = (cfg.get("pause_entity") or "").strip()
-    pausiert = False
+    pausiert, pause_unklar = False, False
     while True:
         if pause_entity and not once:               # z. B. nachts: nichts holen und rechnen, Sensor "nicht verfügbar"
             try:
-                p_an = route.ha_get("/states/" + pause_entity)["state"] == "on"
-            except Exception as e:
-                log("Pause-Entität nicht lesbar:", repr(e))
-                p_an = False
+                p_an = pause_lesen(route.ha_get("/states/" + pause_entity)["state"], pausiert)
+                pause_unklar = False
+            except Exception as e:                   # HA startet neu oder fährt herunter: letzter bekannter Stand gilt weiter (bis 0.21.2: keine Pause)
+                if not pause_unklar:
+                    log("Pause-Entität nicht lesbar, bleibe bei", "Pause:" if pausiert else "keine Pause:", repr(e))
+                pause_unklar, p_an = True, pausiert
             if p_an != pausiert:
                 pausiert = p_an
                 log("Pause:", pause_entity, "an – Radar ruht" if p_an else "aus – Radar rechnet wieder")

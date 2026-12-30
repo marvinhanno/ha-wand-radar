@@ -8,7 +8,9 @@ Prüft jede Minute, ob der DWD ein neues Radarbild (`composite_wn__LATEST.tar`) 
 3. Einfärben (feste dBZ-Stützpunkte), je 5-min-Schritt 4 Zwischenbilder, Grundkarte darunter, Ortsnamen darüber. Das Video entsteht seit 0.20.0
    nur bei Regen im Bildausschnitt, sonst auf Abruf (s. „Video nur bei Regen, auf Abruf“).
 4. Ausgabe nach `output_dir` (Standard `/config/www/wand-radar`, im Browser unter `/local/wand-radar/`):
-   `still.jpg`, `radar.mp4` (seit 0.20.0 nur bei Regen bzw. auf Abruf), `meta.json` (und `route.json`, s. u.; mit gesetzten `panel_width`/`panel_height` zusätzlich `still_panel.jpg`). Beim Start kommt außerdem die Dashboard-Karte `wand-radar-card.js` dazu
+   `still.jpg`, `radar.mp4` (seit 0.20.0 nur bei Regen bzw. auf Abruf), `meta.json` (und `route.json`, s. u.; mit gesetzten `panel_width`/`panel_height` zusätzlich `still_panel.jpg`). Seit 0.22.0 schreibt sie beim Start
+   außerdem `karte.jpg` (und `karte_panel.jpg`): nur Grundkarte und Ortsnamen ohne Radar. Die Karte (ab 1.22) zeigt sie mit „Radar: kein aktuelles Bild“, wenn der
+   letzte Lauf älter als `weg_min` (60) Minuten ist. Beim Start kommt außerdem die Dashboard-Karte `wand-radar-card.js` dazu
    (Dashboard-Ressource `/local/wand-radar/wand-radar-card.js`, Kartentyp `custom:wand-radar`). Ab Karte 1.4 zeichnet sie auch die Route
    (Esri-Kacheln + SVG) mit Umschalter „Route | Radar“, wenn `route.json` aktiv ist und zu den HA-Helfern passt.
    Ab Karte 1.7 (App 0.7.0) zeichnet sie außerdem ein Training: Ist `training_show` (Standard `binary_sensor.wand_training_zeigen`) an und hat
@@ -54,7 +56,8 @@ Prüft jede Minute, ob der DWD ein neues Radarbild (`composite_wn__LATEST.tar`) 
      Transitous, dauerhaft in `/data/route` zwischengespeichert.
    - Sonst `{"aktiv": false}`. Fehler: alte Datei bleibt, Log `Route: …`, nach 5 min neuer Versuch.
 7. **Pause** (seit 0.6.0): Ist `pause_entity` gesetzt und `on` (z. B. nachts), holt und rechnet die App kein Radar und meldet den
-   Sensor „nicht verfügbar“. Danach rechnet sie sofort neu (fehlende Vergangenheitsbilder holt sie beim DWD nach, ca. 2 min).
+   Sensor „nicht verfügbar“. Ist die Entität nicht lesbar oder weder `on` noch `off` (z. B. während Home Assistant neu startet), gilt seit 0.22.0 der
+   letzte bekannte Stand weiter (vorher: keine Pause). Danach rechnet sie sofort neu (fehlende Vergangenheitsbilder holt sie beim DWD nach, ca. 2 min).
 
 ## Video nur bei Regen, auf Abruf (seit 0.20.0)
 
